@@ -1,0 +1,8 @@
+* text=auto
+
+# Windows script hosts are happiest with CRLF; cmd.exe in particular
+# mis-parses LF-only batch files in some situations.
+*.ps1 text eol=crlf
+*.cmd text eol=crlf
+
+*.wav binary

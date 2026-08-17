@@ -1,0 +1,11 @@
+# Generated at install time by make-sounds.ps1
+done.wav
+input.wav
+sound-variant.txt
+preview/
+
+# Machine-local: records the notify program Codex had registered before
+config.json
+
+# Backups written by install.ps1 before it modifies an agent config
+*.bak
