@@ -9,6 +9,9 @@ Supports **Claude Code**, **Codex** and **Antigravity (`agy`)**. Windows only.
 - Soft, bell-like tones synthesised from scratch, not the harsh `Console.Beep`
   square wave. Three timbres to choose from.
 - Two distinguishable signals: *finished* and *needs a decision*.
+- "Finished" stays quiet for Claude Code turns that only kicked off backgrounded
+  work (async Bash, a forked/background Agent, Monitor, ScheduleWakeup) - the
+  real signal fires on the later turn that reports back once that work lands.
 - A point-and-click installer that only touches the agents you select, backs up
   every file it changes, and can be re-run safely.
 - No dependencies. No modules to install. Plain PowerShell that ships with
@@ -106,6 +109,9 @@ way; you can still use PowerShell 7 for everything else.
   AppUserModelID is what makes it reach the Action Center at all; a custom name
   would require installing a Start Menu shortcut.
 - Claude's `Stop` hook also fires on `/clear`, `/compact` and resume.
+- The backgrounded-work check reads the tail of the hook's `transcript_path`.
+  If that field is missing (Codex, `agy`) or the transcript is unreadable, the
+  tone always plays - it fails open, never open-and-silent.
 - `agy` has no permission or decision event, and Codex only emits
   `agent-turn-complete`. The *needs a decision* signal is therefore Claude-only.
 

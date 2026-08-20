@@ -14,7 +14,11 @@
     Name of the agent, used as the toast headline (e.g. "Claude Code").
 
 .PARAMETER Kind
-    "done"  - the agent finished and waits for the next instruction
+    "done"  - the agent finished and waits for the next instruction. Suppressed
+              when the transcript shows the turn ended by dispatching
+              backgrounded work (an async Bash command, a forked/background
+              Agent, Monitor, ScheduleWakeup) with nothing said afterwards -
+              a later turn will fire its own "done" once that work lands.
     "input" - the agent needs a decision / permission / answer
 
 .PARAMETER Message
@@ -64,6 +68,52 @@ function Get-ContextSuffix {
     }
     if (-not $cwd) { return '' }
     return " [$(Split-Path -Leaf $cwd)]"
+}
+
+function Test-BackgroundWorkPending {
+    # "done" must stay quiet when the turn only kicked off backgrounded work
+    # (async Bash, a forked Agent, Monitor, ScheduleWakeup) and said nothing
+    # else - a genuine finish always ends in text, and the real "done" fires
+    # on the later turn that reports back once that work lands.
+    param($Payload)
+
+    if ($null -eq $Payload) { return $false }
+    if ($Payload.PSObject.Properties.Name -notcontains 'transcript_path') { return $false }
+    $path = $Payload.transcript_path
+    if (-not $path -or -not (Test-Path -LiteralPath $path)) { return $false }
+
+    try {
+        $stream = [System.IO.File]::Open($path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
+        $reader = New-Object System.IO.StreamReader($stream)
+        $tailBytes = 200KB
+        if ($stream.Length -gt $tailBytes) {
+            $stream.Seek(-$tailBytes, [System.IO.SeekOrigin]::End) | Out-Null
+            [void]$reader.ReadLine() # discard partial line cut by the seek
+        }
+        $lines = New-Object System.Collections.Generic.List[string]
+        while (-not $reader.EndOfStream) { $lines.Add($reader.ReadLine()) }
+        $reader.Close()
+        $stream.Close()
+    } catch {
+        return $false
+    }
+
+    $backgroundTools = @('Agent', 'Monitor', 'ScheduleWakeup')
+
+    for ($i = $lines.Count - 1; $i -ge 0; $i--) {
+        if ([string]::IsNullOrWhiteSpace($lines[$i])) { continue }
+        try { $entry = $lines[$i] | ConvertFrom-Json } catch { continue }
+        if ($entry.type -ne 'assistant') { continue }
+
+        $content = $entry.message.content
+        if (-not $content -or $content.Count -eq 0) { return $false }
+        $last = $content[$content.Count - 1]
+        if ($last.type -ne 'tool_use') { return $false }
+
+        if ($last.name -eq 'Bash') { return $last.input.run_in_background -eq $true }
+        return $backgroundTools -contains $last.name
+    }
+    return $false
 }
 
 function Invoke-SignalTone {
@@ -138,6 +188,12 @@ if ($env:AGENT_NOTIFY_DISABLE -eq '1') {
 
 $payload = Read-HookPayload
 $suffix = Get-ContextSuffix -Payload $payload
+
+if ($Kind -eq 'done' -and (Test-BackgroundWorkPending -Payload $payload)) {
+    Write-Verbose 'Suppressing done notification: turn ended on backgrounded work, not a real finish.'
+    if ($EmitJson) { '{}' }
+    return
+}
 
 if (-not $Message) {
     if ($payload -and $payload.PSObject.Properties.Name -contains 'message' -and $payload.message) {
